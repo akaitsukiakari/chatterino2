@@ -32,13 +32,15 @@ void addEmotes(std::vector<EmoteItem> &out, const EmoteMap &map,
         {
             if (emote.second->modifierSource == EmoteModifierSource::BetterTTV)
             {
-                sourceName = QStringLiteral("BetterTTV modifier");
+                sourceName = QStringLiteral("BetterTTV");
             }
             else if (emote.second->modifierSource ==
                      EmoteModifierSource::FrankerFaceZ)
             {
-                sourceName = QStringLiteral("FrankerFaceZ modifier");
+                sourceName = QStringLiteral("FrankerFaceZ");
             }
+            sourceName = emote.second->modifierEffects().join(", ") + " (" +
+                         sourceName + " effect)";
         }
 
         out.push_back({.emote = emote.second,

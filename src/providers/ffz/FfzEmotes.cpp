@@ -103,8 +103,10 @@ void applyModifierMetadata(const QJsonObject &jsonEmote, Emote &emote)
     emote.modifierPlacement = isPrefix ? EmoteModifierPlacement::Prefix
                                        : EmoteModifierPlacement::Suffix;
     emote.modifierSource = EmoteModifierSource::FrankerFaceZ;
-    emote.tooltip =
-        Tooltip{emote.name.string + "<br>FrankerFaceZ emote effect"};
+    emote.tooltip = Tooltip{
+        emote.name.string +
+        (isPrefix ? "<br>Next emote: " : "<br>Previous emote: ") +
+        emote.modifierEffects().join(", ") + "<br>FrankerFaceZ emote effect"};
 }
 
 /// With `modifiersOnly`, only the modifier emotes of the set are taken, and

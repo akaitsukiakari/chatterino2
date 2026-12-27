@@ -6,6 +6,7 @@
 
 #include "common/QLogging.hpp"
 #include "controllers/completion/sources/EmoteSource.hpp"
+#include "messages/Emote.hpp"
 #include "singletons/Settings.hpp"
 #include "util/Helpers.hpp"
 
@@ -197,13 +198,14 @@ void SmartEmoteStrategy::apply(const std::vector<EmoteItem> &items,
         filteredItems.erase(first, last);
     }
 
-    completeEmotes(filteredItems, output, normalizedQuery, ignoreColonForCost,
-                   zeroWidthOnly,
-                   [normalizedQuery](const EmoteItem &left,
-                                     Qt::CaseSensitivity caseHandling) {
-                       return left.searchName.contains(normalizedQuery,
-                                                       caseHandling);
-                   });
+    completeEmotes(
+        filteredItems, output, normalizedQuery, ignoreColonForCost,
+        zeroWidthOnly,
+        [normalizedQuery](const EmoteItem &left,
+                          Qt::CaseSensitivity caseHandling) {
+            return left.searchName.contains(normalizedQuery, caseHandling) ||
+                   left.emote->matchesModifierEffect(normalizedQuery);
+        });
 }
 
 void SmartTabEmoteStrategy::apply(const std::vector<EmoteItem> &items,

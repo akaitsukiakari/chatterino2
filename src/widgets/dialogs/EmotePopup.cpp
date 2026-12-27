@@ -238,6 +238,63 @@ EmoteMap filterEmoteMap(const QString &text,
     return filteredMap;
 }
 
+bool isModifier(const EmotePtr &emote)
+{
+    return emote->modifierPlacement != EmoteModifierPlacement::None;
+}
+
+/// The emotes of `map` that aren't emote effects, those have their own section.
+EmoteMap withoutModifiers(EmoteMap map)
+{
+    std::erase_if(map, [](const auto &entry) {
+        return isModifier(entry.second);
+    });
+    return map;
+}
+
+/// Adds the emote effects of BetterTTV and FrankerFaceZ. With `search`, only
+/// the ones with this in their name or that do this are added.
+void addModifiers(Channel &channel, const QString &search = {})
+{
+    std::vector<EmotePtr> before;
+    std::vector<EmotePtr> after;
+    const auto collect = [&](const std::shared_ptr<const EmoteMap> &emotes) {
+        for (const auto &[_name, emote] : *emotes)
+        {
+            if (!isModifier(emote) ||
+                (!emote->name.string.contains(search, Qt::CaseInsensitive) &&
+                 !emote->matchesModifierEffect(search)))
+            {
+                continue;
+            }
+            auto &list =
+                emote->modifierPlacement == EmoteModifierPlacement::Prefix
+                    ? before
+                    : after;
+            list.push_back(emote);
+        }
+    };
+    if (getSettings()->enableBTTVGlobalEmotes)
+    {
+        collect(getApp()->getBttvEmotes()->emotes());
+    }
+    if (getSettings()->enableFFZGlobalEmotes)
+    {
+        collect(getApp()->getFfzEmotes()->emotes());
+    }
+
+    if (!before.empty())
+    {
+        addEmotes(channel, std::move(before),
+                  "Emote effects (put before an emote)");
+    }
+    if (!after.empty())
+    {
+        addEmotes(channel, std::move(after),
+                  "Emote effects (put after an emote)");
+    }
+}
+
 std::vector<EmotePtr> filterEmoteVec(const QString &text,
                                      const std::vector<EmotePtr> &emotes)
 {
@@ -482,6 +539,8 @@ void EmotePopup::reloadEmotes()
     globalChannel->clearMessages();
     channelChannel->clearMessages();
 
+    addModifiers(*globalChannel);
+
     if (this->twitchChannel_)
     {
         // twitch
@@ -511,12 +570,14 @@ void EmotePopup::reloadEmotes()
     // global
     if (Settings::instance().enableBTTVGlobalEmotes)
     {
-        addEmotes(*globalChannel, *getApp()->getBttvEmotes()->emotes(),
+        addEmotes(*globalChannel,
+                  withoutModifiers(*getApp()->getBttvEmotes()->emotes()),
                   "BetterTTV");
     }
     if (Settings::instance().enableFFZGlobalEmotes)
     {
-        addEmotes(*globalChannel, *getApp()->getFfzEmotes()->emotes(),
+        addEmotes(*globalChannel,
+                  withoutModifiers(*getApp()->getFfzEmotes()->emotes()),
                   "FrankerFaceZ");
     }
     if (Settings::instance().enableSevenTVGlobalEmotes)
@@ -576,10 +637,12 @@ void EmotePopup::filterTwitchEmotes(std::shared_ptr<Channel> searchChannel,
         }
     }
 
-    auto bttvGlobalEmotes =
-        filterEmoteMap(searchText, getApp()->getBttvEmotes()->emotes());
-    auto ffzGlobalEmotes =
-        filterEmoteMap(searchText, getApp()->getFfzEmotes()->emotes());
+    addModifiers(*searchChannel, searchText);
+
+    auto bttvGlobalEmotes = withoutModifiers(
+        filterEmoteMap(searchText, getApp()->getBttvEmotes()->emotes()));
+    auto ffzGlobalEmotes = withoutModifiers(
+        filterEmoteMap(searchText, getApp()->getFfzEmotes()->emotes()));
     auto seventvGlobalEmotes = filterEmoteMap(
         searchText, getApp()->getSeventvEmotes()->globalEmotes());
 

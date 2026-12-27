@@ -97,6 +97,14 @@ struct Emote {
     EmoteModifierPlacement modifierPlacement = EmoteModifierPlacement::None;
     EmoteModifierSource modifierSource = EmoteModifierSource::None;
 
+    /// What this modifier does to its emote, in words ("wide", "flip
+    /// horizontally"). Empty if this isn't a modifier.
+    QStringList modifierEffects() const;
+
+    /// Whether `query` is the start of a word that describes this modifier.
+    /// "effect" and "modifier" describe all of them.
+    bool matchesModifierEffect(QStringView query) const;
+
     const QString &getCopyString() const
     {
         return this->name.string;

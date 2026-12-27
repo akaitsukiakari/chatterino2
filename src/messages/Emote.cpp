@@ -8,7 +8,10 @@
 
 #include <QJsonObject>
 
+#include <algorithm>
+#include <array>
 #include <unordered_map>
+#include <utility>
 
 namespace chatterino {
 
@@ -56,6 +59,61 @@ QJsonObject Emote::toJson() const
     }
 
     return obj;
+}
+
+QStringList Emote::modifierEffects() const
+{
+    using namespace emote_modifiers;
+
+    static const std::array<std::pair<uint32_t, QString>, 17> names{{
+        {WIDE | BTTV_WIDE, u"wide"_s},
+        {FLIP_X, u"flip horizontally"_s},
+        {FLIP_Y, u"flip vertically"_s},
+        {ROTATE_LEFT, u"rotate left"_s},
+        {ROTATE_RIGHT | ROTATE_90, u"rotate right"_s},
+        {ZERO_SPACE, u"no space before"_s},
+        {CURSED, u"cursed"_s},
+        {PARTY, u"party colors"_s},
+        {RAINBOW, u"rainbow colors"_s},
+        {HYPER_RED, u"hyper red"_s},
+        {SHAKE | BTTV_SHAKE, u"shake"_s},
+        {SPIN, u"spin"_s},
+        {SLIDE, u"slide"_s},
+        {APPEAR, u"arrive"_s},
+        {LEAVE, u"leave"_s},
+        {JAM, u"jam"_s},
+        {BOUNCE, u"bounce"_s},
+    }};
+
+    QStringList effects;
+    if (this->modifierPlacement == EmoteModifierPlacement::None)
+    {
+        return effects;
+    }
+    for (const auto &[flags, name] : names)
+    {
+        if ((this->modifierFlags & flags) != 0)
+        {
+            effects.append(name);
+        }
+    }
+    return effects;
+}
+
+bool Emote::matchesModifierEffect(QStringView query) const
+{
+    // Anything shorter would match too much
+    if (query.size() < 3 ||
+        this->modifierPlacement == EmoteModifierPlacement::None)
+    {
+        return false;
+    }
+
+    auto words = this->modifierEffects().join(' ').split(' ');
+    words.append({u"effects"_s, u"modifiers"_s});
+    return std::ranges::any_of(words, [&](const QString &word) {
+        return word.startsWith(query, Qt::CaseInsensitive);
+    });
 }
 
 EmotePtr cachedOrMakeEmotePtr(Emote &&emote, const EmoteMap &cache)

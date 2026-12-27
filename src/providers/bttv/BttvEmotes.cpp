@@ -109,7 +109,9 @@ void applyModifierMetadata(const QJsonObject &jsonEmote, Emote &emote)
     emote.modifierFlags = flags;
     emote.modifierPlacement = EmoteModifierPlacement::Prefix;
     emote.modifierSource = EmoteModifierSource::BetterTTV;
-    emote.tooltip = Tooltip{emote.name.string + "<br>BetterTTV emote effect"};
+    emote.tooltip = Tooltip{emote.name.string + "<br>Next emote: " +
+                            emote.modifierEffects().join(", ") +
+                            "<br>BetterTTV emote effect"};
 }
 
 struct CreateEmoteResult {

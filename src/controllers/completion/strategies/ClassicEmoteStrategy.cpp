@@ -5,6 +5,7 @@
 #include "controllers/completion/strategies/ClassicEmoteStrategy.hpp"
 
 #include "common/QLogging.hpp"
+#include "messages/Emote.hpp"
 #include "singletons/Settings.hpp"
 #include "util/Helpers.hpp"
 
@@ -44,11 +45,18 @@ void ClassicEmoteStrategy::apply(const std::vector<EmoteItem> &items,
             continue;
         }
 
-        if (item.searchName.contains(normalizedQuery, Qt::CaseInsensitive))
+        if (item.searchName.contains(normalizedQuery, Qt::CaseInsensitive) ||
+            item.emote->matchesModifierEffect(normalizedQuery))
         {
             output.push_back(item);
         }
     }
+
+    // Emote effects that do what was searched for (":wide") come first, they'd
+    // be hard to find among all the emotes otherwise.
+    std::ranges::stable_partition(output, [&](const auto &item) {
+        return item.emote->matchesModifierEffect(normalizedQuery);
+    });
 
     // Second pass: if there is an exact match, put that emote first
     for (size_t i = 1; i < output.size(); i++)

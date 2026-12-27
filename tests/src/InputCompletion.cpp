@@ -132,6 +132,17 @@ void addEmote(EmoteMap &map, const QString &name)
     map.insert(std::pair<EmoteName, EmotePtr>(eName, namedEmote(eName)));
 }
 
+void addModifier(EmoteMap &map, const QString &name, uint32_t flags,
+                 EmoteModifierPlacement placement)
+{
+    EmoteName eName{.string{name}};
+    map.insert({eName, std::make_shared<Emote>(Emote{
+                           .name = eName,
+                           .modifierFlags = flags,
+                           .modifierPlacement = placement,
+                       })});
+}
+
 const QString DEFAULT_SETTINGS = R"!(
 {
     "accounts": {
@@ -195,12 +206,17 @@ private:
         addEmote(*bttvEmotes, "B-)");
         addEmote(*bttvEmotes, "Clap");
         addEmote(*bttvEmotes, ":tf:");
+        addEmote(*bttvEmotes, "WideHardo");
+        addModifier(*bttvEmotes, "w!", emote_modifiers::BTTV_WIDE,
+                    EmoteModifierPlacement::Prefix);
         this->mockApplication->bttvEmotes.setEmotes(std::move(bttvEmotes));
 
         auto ffzEmotes = std::make_shared<EmoteMap>();
         addEmote(*ffzEmotes, "LilZ");
         addEmote(*ffzEmotes, "ManChicken");
         addEmote(*ffzEmotes, "CatBag");
+        addModifier(*ffzEmotes, "ffzX", emote_modifiers::FLIP_X,
+                    EmoteModifierPlacement::Suffix);
         this->mockApplication->ffzEmotes.setEmotes(std::move(ffzEmotes));
 
         auto seventvEmotes = std::make_shared<EmoteMap>();
@@ -305,6 +321,47 @@ TEST_F(InputCompletionTest, ClassicEmoteExactNameMatching)
     ASSERT_TRUE(completion.size() >= 2);
     ASSERT_EQ(completion[0].displayName, "salt");
     ASSERT_EQ(completion[1].displayName, "SaltyCorn");
+}
+
+TEST_F(InputCompletionTest, EmoteModifiers)
+{
+    const auto names = [](const std::vector<EmoteItem> &items) {
+        QStringList names;
+        for (const auto &item : items)
+        {
+            if (!item.isEmoji)
+            {
+                names.append(item.displayName);
+            }
+        }
+        return names;
+    };
+
+    for (const bool smart : {false, true})
+    {
+        const auto query = [&](const QString &text) {
+            return names(smart ? this->querySmartEmoteCompletion(text)
+                               : this->queryClassicEmoteCompletion(text));
+        };
+
+        // by what they do, before emotes with that name
+        ASSERT_EQ(query(":wide"), QStringList({"w!", "WideHardo"}));
+        ASSERT_EQ(query(":flip"), QStringList{"ffzX"});
+        ASSERT_EQ(query(":horiz"), QStringList{"ffzX"});
+        auto all = query(":effect");
+        all.sort();
+        ASSERT_EQ(all, QStringList({"ffzX", "w!"}));
+        // by name
+        ASSERT_EQ(query(":w!"), QStringList{"w!"});
+        ASSERT_EQ(query(":ffz"), QStringList{"ffzX"});
+        // too short to search by what they do
+        ASSERT_EQ(query(":fl"), QStringList{});
+    }
+
+    // Tab only completes the names
+    ASSERT_EQ(queryClassicTabCompletion("wide", false),
+              QStringList{"WideHardo "});
+    ASSERT_EQ(queryClassicTabCompletion("ffz", false), QStringList{"ffzX "});
 }
 
 TEST_F(InputCompletionTest, ClassicEmoteProviderOrdering)
