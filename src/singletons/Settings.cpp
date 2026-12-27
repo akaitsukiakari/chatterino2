@@ -20,6 +20,8 @@
 
 #include <pajlada/signals/scoped-connection.hpp>
 
+#include <algorithm>
+
 namespace {
 
 using namespace chatterino;
@@ -328,6 +330,16 @@ void Settings::restoreSnapshot()
 void Settings::disableSave()
 {
     this->disableSaving = true;
+}
+
+bool Settings::isEmoteModifierEnabled(const QString &name) const
+{
+    if (!this->enableEmoteModifiers)
+    {
+        return false;
+    }
+    const auto &disabled = this->disabledEmoteModifiers.getValue();
+    return std::ranges::find(disabled, name) == disabled.end();
 }
 
 bool Settings::shouldSendHelixChat() const

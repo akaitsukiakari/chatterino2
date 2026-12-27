@@ -47,6 +47,7 @@ set(test_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/src/Commands.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/FlagsEnum.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/MessageLayoutContainer.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/src/EmoteModifiers.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/CancellationToken.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/Plugins.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/TwitchIrc.cpp

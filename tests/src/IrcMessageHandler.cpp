@@ -262,12 +262,38 @@ struct MockEmotes {
                 .name = {u"7TVGlobal"_s},
                 .id = {u"G1"_s},
             }),
-            .bttv = makeEmotes(Emote{
-                .name = {u"BTTVGlobal"_s},
-            }),
-            .ffz = makeEmotes(Emote{
-                .name = {u"FFZGlobal"_s},
-            }),
+            .bttv = makeEmotes(
+                Emote{
+                    .name = {u"BTTVGlobal"_s},
+                },
+                Emote{
+                    .name = {u"w!"_s},
+                    .modifierFlags = emote_modifiers::BTTV_WIDE,
+                    .modifierPlacement = EmoteModifierPlacement::Prefix,
+                    .modifierSource = EmoteModifierSource::BetterTTV,
+                },
+                Emote{
+                    .name = {u"h!"_s},
+                    .modifierFlags = emote_modifiers::FLIP_X,
+                    .modifierPlacement = EmoteModifierPlacement::Prefix,
+                    .modifierSource = EmoteModifierSource::BetterTTV,
+                }),
+            .ffz = makeEmotes(
+                Emote{
+                    .name = {u"FFZGlobal"_s},
+                },
+                Emote{
+                    .name = {u"ffzW"_s},
+                    .modifierFlags = emote_modifiers::WIDE,
+                    .modifierPlacement = EmoteModifierPlacement::Suffix,
+                    .modifierSource = EmoteModifierSource::FrankerFaceZ,
+                },
+                Emote{
+                    .name = {u"ffzX"_s},
+                    .modifierFlags = emote_modifiers::FLIP_X,
+                    .modifierPlacement = EmoteModifierPlacement::Suffix,
+                    .modifierSource = EmoteModifierSource::FrankerFaceZ,
+                }),
             .twitchAccount = makeEmotes(Emote{
                 .name = {u"MyCoolTwitchEmote"_s},
                 .id = {u"5678"_s},
