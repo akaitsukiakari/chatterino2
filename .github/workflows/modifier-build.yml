@@ -173,9 +173,15 @@ jobs:
         if: startsWith(matrix.os, 'windows')
         run: |
           cd build
-          windeployqt bin/chatterino.exe --release --no-compiler-runtime --no-translations --no-opengl-sw --dir Chatterino2/
+          windeployqt bin/chatterino.exe --release --no-compiler-runtime --no-translations --no-opengl-sw --force-openssl --dir Chatterino2/
           cp bin/chatterino.exe Chatterino2/
           ..\.CI\deploy-crt.ps1 Chatterino2
+          # Without these, Qt falls back to Schannel, which has no TLS 1.3 on
+          # Windows 10, and the message history can't be loaded.
+          foreach ($f in "tls/qopensslbackend.dll", "libssl-3-x64.dll", "libcrypto-3-x64.dll") {
+              if (!(Test-Path "Chatterino2/$f")) { throw "Missing $f" }
+          }
+          Get-ChildItem -Recurse -File -Name Chatterino2
 
       - name: Package (windows)
         if: startsWith(matrix.os, 'windows')
