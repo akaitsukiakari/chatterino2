@@ -2120,12 +2120,26 @@ void ChannelView::mouseMoveEvent(QMouseEvent *event)
                         else
                         {
                             // Every other entry gets a small image and just the emote name
+                            // with the effects that only change this emote
+                            QString effects;
+                            for (const auto &modifier :
+                                 layeredEmotes[i].modifiers)
+                            {
+                                if (getSettings()->isEmoteModifierEnabled(
+                                        modifier->name.string))
+                                {
+                                    effects +=
+                                        modifier->name.string.toHtmlEscaped() +
+                                        ' ';
+                                }
+                            }
                             auto scale =
                                 getSettings()->emoteTooltipScale.getEnum();
                             entries.push_back(TooltipEntry::scaled(
                                 showThumbnail ? emote->images.getImage(1.0)
                                               : nullptr,
-                                emote->name.string, getTooltipScale(scale)));
+                                effects + emote->name.string,
+                                getTooltipScale(scale)));
                         }
                     }
 

@@ -270,7 +270,9 @@ private:
     Outcome tryAppendCheermote(TextState &state, const QString &string);
     Outcome tryAppendEmote(TwitchChannel *twitchChannel, const EmoteName &name);
     /// Appends an emote, merging a zero-width one into the emote before it.
-    void appendEmote(const EmotePtr &emote);
+    /// The `modifiers` only change this emote, not the one it's merged into.
+    void appendEmote(const EmotePtr &emote,
+                     std::vector<EmotePtr> modifiers = {});
     /// Takes an emote effect: one that comes before its emote waits for it,
     /// one that comes after is attached to the last emote. Returns whether
     /// the modifier was dealt with.

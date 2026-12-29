@@ -65,6 +65,7 @@
 #include <algorithm>
 #include <chrono>
 #include <unordered_set>
+#include <utility>
 
 using namespace chatterino::literals;
 
@@ -2433,27 +2434,12 @@ void MessageBuilder::flushPendingModifiers()
 MessageElement *MessageBuilder::appendEmoteWithPendingModifiers(
     const EmotePtr &emote)
 {
-    if (emote->zeroWidth || this->pendingPrefixModifiers_.empty())
-    {
-        this->flushPendingModifiers();
-        this->appendEmote(emote);
-        return &this->back();
-    }
-
-    std::vector<LayeredEmoteElement::Emote> layers{
-        {emote, MessageElementFlag::Emote},
-    };
-    auto *layered = this->emplace<LayeredEmoteElement>(
-        std::move(layers), MessageElementFlag::Emote, this->textColor_);
-    for (const auto &modifier : this->pendingPrefixModifiers_)
-    {
-        layered->addModifier(modifier);
-    }
-    this->pendingPrefixModifiers_.clear();
-    return layered;
+    this->appendEmote(emote, std::exchange(this->pendingPrefixModifiers_, {}));
+    return &this->back();
 }
 
-void MessageBuilder::appendEmote(const EmotePtr &emote)
+void MessageBuilder::appendEmote(const EmotePtr &emote,
+                                 std::vector<EmotePtr> modifiers)
 {
     if (emote->zeroWidth && getSettings()->enableZeroWidthEmotes &&
         !this->isEmpty())
@@ -2469,7 +2455,7 @@ void MessageBuilder::appendEmote(const EmotePtr &emote)
 
             std::vector<LayeredEmoteElement::Emote> layers = {
                 {baseEmote, baseEmoteElement->getFlags()},
-                {emote, MessageElementFlag::Emote},
+                {emote, MessageElementFlag::Emote, std::move(modifiers)},
             };
             this->emplace<LayeredEmoteElement>(
                 std::move(layers),
@@ -2481,7 +2467,8 @@ void MessageBuilder::appendEmote(const EmotePtr &emote)
         auto *asLayered = dynamic_cast<LayeredEmoteElement *>(&this->back());
         if (asLayered)
         {
-            asLayered->addEmoteLayer({emote, MessageElementFlag::Emote});
+            asLayered->addEmoteLayer(
+                {emote, MessageElementFlag::Emote, std::move(modifiers)});
             asLayered->addFlags(MessageElementFlag::Emote);
             return;
         }
@@ -2489,8 +2476,22 @@ void MessageBuilder::appendEmote(const EmotePtr &emote)
         // No emote to merge with, just show as regular emote
     }
 
-    this->emplace<EmoteElement>(emote, MessageElementFlag::Emote,
-                                this->textColor_);
+    if (modifiers.empty())
+    {
+        this->emplace<EmoteElement>(emote, MessageElementFlag::Emote,
+                                    this->textColor_);
+        return;
+    }
+
+    std::vector<LayeredEmoteElement::Emote> layers{
+        {emote, MessageElementFlag::Emote},
+    };
+    auto *layered = this->emplace<LayeredEmoteElement>(
+        std::move(layers), MessageElementFlag::Emote, this->textColor_);
+    for (const auto &modifier : modifiers)
+    {
+        layered->addModifier(modifier);
+    }
 }
 
 void MessageBuilder::addWords(

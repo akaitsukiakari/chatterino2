@@ -136,11 +136,13 @@ private:
 class LayeredImageLayoutElement : public MessageLayoutElement
 {
 public:
-    /// `modifierFlags` are emote effects, see emote_modifiers.
+    /// `modifierFlags` are emote effects, see emote_modifiers. They change all
+    /// the layers together, `layerFlags` has the ones that change one layer.
     LayeredImageLayoutElement(MessageElement &creator,
                               std::vector<ImagePtr> images,
                               std::vector<QSizeF> sizes, QSizeF largestSize,
-                              uint32_t modifierFlags = 0);
+                              uint32_t modifierFlags = 0,
+                              std::vector<uint32_t> layerFlags = {});
 
     /// Whether the emote moves up to the emote before it (BetterTTV's "z!").
     bool removesPreviousSpace() const;
@@ -158,14 +160,20 @@ protected:
     std::vector<QSizeF> sizes_;
 
 private:
+    /// Whether an effect changes how the emote is drawn.
+    bool isModified() const;
+    /// Whether there is an effect that moves or changes over time.
+    bool hasMovingEffect() const;
     /// Whether the emote is drawn in every frame instead of once.
     bool needsAnimatedPaint() const;
     /// Draws the layers with the emote effects applied.
     void paintModified(QPainter &painter, qreal yOffset);
 
-    /// The size of the layers without the effects.
+    /// The size of the layers without the effects that change all of them.
     QSizeF contentSize_;
     uint32_t modifierFlags_ = 0;
+    /// The effects of each layer, has as many entries as `images_`.
+    std::vector<uint32_t> layerFlags_;
 };
 
 class ImageWithBackgroundLayoutElement : public ImageLayoutElement

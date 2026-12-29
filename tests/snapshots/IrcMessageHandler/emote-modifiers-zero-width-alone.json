@@ -1,0 +1,288 @@
+{
+    "input": "@tmi-sent-ts=1662201102276;emotes= :test!test@test.tmi.twitch.tv PRIVMSG #pajlada :w! 7TVEmote0w text w!h!7TVEmote0w text 7TVEmote0w ffzX",
+    "output": [
+        {
+            "channelName": "pajlada",
+            "count": 1,
+            "displayName": "",
+            "elements": [
+                {
+                    "color": "System",
+                    "flags": "ChannelName",
+                    "link": {
+                        "type": "JumpToChannel",
+                        "value": "pajlada"
+                    },
+                    "style": "ChatMedium",
+                    "tooltip": "",
+                    "trailingSpace": true,
+                    "type": "TextElement",
+                    "words": [
+                        "#pajlada"
+                    ]
+                },
+                {
+                    "element": {
+                        "color": "System",
+                        "flags": "Timestamp",
+                        "link": {
+                            "type": "None",
+                            "value": ""
+                        },
+                        "style": "TimestampMedium",
+                        "tooltip": "",
+                        "trailingSpace": true,
+                        "type": "TextElement",
+                        "words": [
+                            "10:31"
+                        ]
+                    },
+                    "flags": "Timestamp",
+                    "format": "",
+                    "link": {
+                        "type": "None",
+                        "value": ""
+                    },
+                    "time": "10:31:42",
+                    "tooltip": "",
+                    "trailingSpace": true,
+                    "type": "TimestampElement"
+                },
+                {
+                    "flags": "ModeratorTools",
+                    "link": {
+                        "type": "None",
+                        "value": ""
+                    },
+                    "tooltip": "",
+                    "trailingSpace": true,
+                    "type": "TwitchModerationElement"
+                },
+                {
+                    "color": "#ff999999",
+                    "flags": "Username",
+                    "link": {
+                        "type": "UserInfo",
+                        "value": ""
+                    },
+                    "style": "ChatMediumBold",
+                    "tooltip": "",
+                    "trailingSpace": true,
+                    "type": "TextElement",
+                    "words": [
+                        "test:"
+                    ]
+                },
+                {
+                    "emotes": [
+                        {
+                            "emote": {
+                                "author": "Chatterino",
+                                "baseName": "ZeroWidth",
+                                "homePage": "https://chatterino.com/7TVEmote0w",
+                                "id": "2",
+                                "images": {
+                                    "1x": "https://chatterino.com/7TVEmote0w.png"
+                                },
+                                "name": "7TVEmote0w",
+                                "tooltip": "7TVEmote0w Tooltip",
+                                "zeroWidth": true
+                            },
+                            "flags": "EmoteImage|EmoteText"
+                        }
+                    ],
+                    "flags": "EmoteImage|EmoteText",
+                    "link": {
+                        "type": "None",
+                        "value": ""
+                    },
+                    "modifiers": [
+                        "w!"
+                    ],
+                    "text": {
+                        "color": "Text",
+                        "flags": "Misc",
+                        "link": {
+                            "type": "None",
+                            "value": ""
+                        },
+                        "style": "ChatMedium",
+                        "tooltip": "",
+                        "trailingSpace": true,
+                        "type": "TextElement",
+                        "words": [
+                            "w!",
+                            "7TVEmote0w"
+                        ]
+                    },
+                    "textElementColor": "Text",
+                    "tooltip": "w! 7TVEmote0w",
+                    "tooltips": [
+                    ],
+                    "trailingSpace": true,
+                    "type": "LayeredEmoteElement"
+                },
+                {
+                    "color": "Text",
+                    "flags": "Text",
+                    "link": {
+                        "type": "None",
+                        "value": ""
+                    },
+                    "style": "ChatMedium",
+                    "tooltip": "",
+                    "trailingSpace": true,
+                    "type": "TextElement",
+                    "words": [
+                        "text"
+                    ]
+                },
+                {
+                    "emotes": [
+                        {
+                            "emote": {
+                                "author": "Chatterino",
+                                "baseName": "ZeroWidth",
+                                "homePage": "https://chatterino.com/7TVEmote0w",
+                                "id": "2",
+                                "images": {
+                                    "1x": "https://chatterino.com/7TVEmote0w.png"
+                                },
+                                "name": "7TVEmote0w",
+                                "tooltip": "7TVEmote0w Tooltip",
+                                "zeroWidth": true
+                            },
+                            "flags": "EmoteImage|EmoteText"
+                        }
+                    ],
+                    "flags": "EmoteImage|EmoteText",
+                    "link": {
+                        "type": "None",
+                        "value": ""
+                    },
+                    "modifiers": [
+                        "w!",
+                        "h!"
+                    ],
+                    "text": {
+                        "color": "Text",
+                        "flags": "Misc",
+                        "link": {
+                            "type": "None",
+                            "value": ""
+                        },
+                        "style": "ChatMedium",
+                        "tooltip": "",
+                        "trailingSpace": true,
+                        "type": "TextElement",
+                        "words": [
+                            "w!",
+                            "h!",
+                            "7TVEmote0w"
+                        ]
+                    },
+                    "textElementColor": "Text",
+                    "tooltip": "w! h! 7TVEmote0w",
+                    "tooltips": [
+                    ],
+                    "trailingSpace": true,
+                    "type": "LayeredEmoteElement"
+                },
+                {
+                    "color": "Text",
+                    "flags": "Text",
+                    "link": {
+                        "type": "None",
+                        "value": ""
+                    },
+                    "style": "ChatMedium",
+                    "tooltip": "",
+                    "trailingSpace": true,
+                    "type": "TextElement",
+                    "words": [
+                        "text"
+                    ]
+                },
+                {
+                    "emotes": [
+                        {
+                            "emote": {
+                                "author": "Chatterino",
+                                "baseName": "ZeroWidth",
+                                "homePage": "https://chatterino.com/7TVEmote0w",
+                                "id": "2",
+                                "images": {
+                                    "1x": "https://chatterino.com/7TVEmote0w.png"
+                                },
+                                "name": "7TVEmote0w",
+                                "tooltip": "7TVEmote0w Tooltip",
+                                "zeroWidth": true
+                            },
+                            "flags": "EmoteImage|EmoteText"
+                        }
+                    ],
+                    "flags": "EmoteImage|EmoteText",
+                    "link": {
+                        "type": "None",
+                        "value": ""
+                    },
+                    "modifiers": [
+                        "ffzX"
+                    ],
+                    "text": {
+                        "color": "Text",
+                        "flags": "Misc",
+                        "link": {
+                            "type": "None",
+                            "value": ""
+                        },
+                        "style": "ChatMedium",
+                        "tooltip": "",
+                        "trailingSpace": true,
+                        "type": "TextElement",
+                        "words": [
+                            "7TVEmote0w",
+                            "ffzX"
+                        ]
+                    },
+                    "textElementColor": "Text",
+                    "tooltip": "7TVEmote0w ffzX",
+                    "tooltips": [
+                    ],
+                    "trailingSpace": true,
+                    "type": "LayeredEmoteElement"
+                },
+                {
+                    "background": "#ffa0a0a4",
+                    "flags": "ReplyButton",
+                    "link": {
+                        "type": "ReplyToMessage",
+                        "value": ""
+                    },
+                    "padding": 2,
+                    "tooltip": "",
+                    "trailingSpace": true,
+                    "type": "CircularImageElement",
+                    "url": ""
+                }
+            ],
+            "externalBadges": [
+            ],
+            "flags": "Collapsed",
+            "frozen": false,
+            "id": "",
+            "localizedName": "",
+            "loginName": "test",
+            "messageText": "w! 7TVEmote0w text w!h!7TVEmote0w text 7TVEmote0w ffzX",
+            "searchText": "test  test: w! 7TVEmote0w text w!h!7TVEmote0w text 7TVEmote0w ffzX ",
+            "serverReceivedTime": "2022-09-03T10:31:42Z",
+            "timeoutUser": "",
+            "twitchBadgeInfos": {
+            },
+            "twitchBadges": [
+            ],
+            "userID": "",
+            "usernameColor": "#ff000000"
+        }
+    ]
+}

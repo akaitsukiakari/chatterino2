@@ -324,7 +324,9 @@ void LayeredEmoteElement::addToContainer(MessageLayoutContainer &container,
     {
         if (ctx.flags.has(MessageElementFlag::EmoteImage))
         {
-            auto images = this->getLoadedImages(container.getImageScale());
+            std::vector<uint32_t> layerFlags;
+            auto images =
+                this->getLoadedImages(container.getImageScale(), layerFlags);
             if (images.empty())
             {
                 return;
@@ -345,7 +347,13 @@ void LayeredEmoteElement::addToContainer(MessageLayoutContainer &container,
             // are, where they were written.
             std::vector<EmotePtr> before;
             std::vector<EmotePtr> after;
-            for (const auto &modifier : this->modifiers_)
+            auto modifiers = this->modifiers_;
+            for (const auto &emote : this->emotes_)
+            {
+                modifiers.insert(modifiers.end(), emote.modifiers.begin(),
+                                 emote.modifiers.end());
+            }
+            for (const auto &modifier : modifiers)
             {
                 if (getSettings()->isEmoteModifierEnabled(
                         modifier->name.string))
@@ -382,7 +390,7 @@ void LayeredEmoteElement::addToContainer(MessageLayoutContainer &container,
             }
             container.addElement(
                 this->makeImageLayoutElement(images, individualSizes,
-                                             largestSize)
+                                             largestSize, std::move(layerFlags))
                     ->setTrailingSpace(!after.empty() ||
                                        this->hasTrailingSpace()));
             for (size_t i = 0; i < after.size(); i++)
@@ -403,7 +411,26 @@ void LayeredEmoteElement::addToContainer(MessageLayoutContainer &container,
     }
 }
 
-std::vector<ImagePtr> LayeredEmoteElement::getLoadedImages(float scale)
+namespace {
+
+/// What the modifiers do together, without the ones that are turned off.
+uint32_t enabledModifierFlags(const std::vector<EmotePtr> &modifiers)
+{
+    uint32_t flags = 0;
+    for (const auto &modifier : modifiers)
+    {
+        if (getSettings()->isEmoteModifierEnabled(modifier->name.string))
+        {
+            flags |= modifier->modifierFlags;
+        }
+    }
+    return flags & emote_modifiers::EFFECTS;
+}
+
+}  // namespace
+
+std::vector<ImagePtr> LayeredEmoteElement::getLoadedImages(
+    float scale, std::vector<uint32_t> &layerFlags)
 {
     std::vector<ImagePtr> res;
     res.reserve(this->emotes_.size());
@@ -416,24 +443,18 @@ std::vector<ImagePtr> LayeredEmoteElement::getLoadedImages(float scale)
             continue;
         }
         res.push_back(image);
+        layerFlags.push_back(enabledModifierFlags(emote.modifiers));
     }
     return res;
 }
 
 MessageLayoutElement *LayeredEmoteElement::makeImageLayoutElement(
     const std::vector<ImagePtr> &images, const std::vector<QSizeF> &sizes,
-    QSizeF largestSize)
+    QSizeF largestSize, std::vector<uint32_t> layerFlags)
 {
-    uint32_t flags = 0;
-    for (const auto &modifier : this->modifiers_)
-    {
-        if (getSettings()->isEmoteModifierEnabled(modifier->name.string))
-        {
-            flags |= modifier->modifierFlags;
-        }
-    }
     return new LayeredImageLayoutElement(*this, images, sizes, largestSize,
-                                         flags & emote_modifiers::EFFECTS);
+                                         enabledModifierFlags(this->modifiers_),
+                                         std::move(layerFlags));
 }
 
 void LayeredEmoteElement::updateTooltips()
@@ -466,68 +487,49 @@ const std::vector<QString> &LayeredEmoteElement::getEmoteTooltips() const
     return this->emoteTooltips_;
 }
 
-QString LayeredEmoteElement::getCleanCopyString() const
+QStringList LayeredEmoteElement::copyCodes() const
 {
     // As it was written: the effects that come before, the emotes, the
     // effects that come after.
-    QString result;
-    const auto add = [&result](const QString &code) {
-        if (!result.isEmpty())
-        {
-            result += " ";
-        }
-        result += TwitchEmotes::cleanUpEmoteCode(code);
-    };
+    QStringList codes;
     for (const auto &modifier : this->modifiers_)
     {
         if (modifier->modifierPlacement == EmoteModifierPlacement::Prefix)
         {
-            add(modifier->getCopyString());
+            codes.append(modifier->getCopyString());
         }
     }
     for (const auto &emote : this->emotes_)
     {
-        add(emote.ptr->getCopyString());
+        for (const auto &modifier : emote.modifiers)
+        {
+            codes.append(modifier->getCopyString());
+        }
+        codes.append(emote.ptr->getCopyString());
     }
     for (const auto &modifier : this->modifiers_)
     {
         if (modifier->modifierPlacement != EmoteModifierPlacement::Prefix)
         {
-            add(modifier->getCopyString());
+            codes.append(modifier->getCopyString());
         }
     }
-    return result;
+    return codes;
+}
+
+QString LayeredEmoteElement::getCleanCopyString() const
+{
+    auto codes = this->copyCodes();
+    for (auto &code : codes)
+    {
+        code = TwitchEmotes::cleanUpEmoteCode(code);
+    }
+    return codes.join(' ');
 }
 
 QString LayeredEmoteElement::getCopyString() const
 {
-    QString result;
-    const auto add = [&result](const QString &code) {
-        if (!result.isEmpty())
-        {
-            result += " ";
-        }
-        result += code;
-    };
-    for (const auto &modifier : this->modifiers_)
-    {
-        if (modifier->modifierPlacement == EmoteModifierPlacement::Prefix)
-        {
-            add(modifier->getCopyString());
-        }
-    }
-    for (const auto &emote : this->emotes_)
-    {
-        add(emote.ptr->getCopyString());
-    }
-    for (const auto &modifier : this->modifiers_)
-    {
-        if (modifier->modifierPlacement != EmoteModifierPlacement::Prefix)
-        {
-            add(modifier->getCopyString());
-        }
-    }
-    return result;
+    return this->copyCodes().join(' ');
 }
 
 const std::vector<LayeredEmoteElement::Emote> &LayeredEmoteElement::getEmotes()
@@ -567,10 +569,20 @@ QJsonObject LayeredEmoteElement::toJson() const
     QJsonArray emotes;
     for (const auto &emote : this->emotes_)
     {
-        emotes.append({{
+        QJsonObject layer{
             {"flags"_L1, qmagicenum::enumFlagsName(emote.flags.value())},
             {"emote"_L1, emote.ptr->toJson()},
-        }});
+        };
+        if (!emote.modifiers.empty())
+        {
+            QJsonArray modifiers;
+            for (const auto &modifier : emote.modifiers)
+            {
+                modifiers.append(modifier->name.string);
+            }
+            layer["modifiers"_L1] = modifiers;
+        }
+        emotes.append(layer);
     }
     base["emotes"_L1] = emotes;
 

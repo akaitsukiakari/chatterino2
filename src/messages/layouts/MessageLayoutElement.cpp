@@ -23,13 +23,10 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
-#include <QSet>
-#include <QThreadPool>
 #include <QTransform>
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cmath>
 #include <memory>
 #include <numbers>
@@ -261,144 +258,87 @@ QSizeF modifierLayoutSize(QSizeF contentSize, uint32_t flags)
 {
     using namespace chatterino::emote_modifiers;
 
-    if ((flags & BTTV_WIDE) != 0)
-    {
-        return {contentSize.height() * 2.0, contentSize.height()};
-    }
-    if ((flags & WIDE) != 0)
+    if ((flags & (WIDE | BTTV_WIDE)) != 0)
     {
         return {contentSize.width() * 2.0, contentSize.height()};
     }
     return contentSize;
 }
 
-/// The step of the color cycle that the rainbow and party effects are in.
-int colorPhase(uint32_t flags, unsigned long time)
+/// How far the rainbow and party effects have turned the colors, in degrees.
+qreal hueRotation(uint32_t flags, unsigned long time)
 {
     using namespace chatterino::emote_modifiers;
 
     if ((flags & (RAINBOW | PARTY)) == 0)
     {
-        return 0;
+        return 0.0;
     }
-    constexpr unsigned long phases = 12;
     const auto duration = (flags & PARTY) != 0 ? 1500UL : 2000UL;
-    return static_cast<int>((time % duration) * phases / duration);
+    return static_cast<qreal>(time % duration) * 360.0 /
+           static_cast<qreal>(duration);
 }
 
-constexpr int MODIFIER_FILTER_CACHE_KIB = 8 * 1024;
+struct FilterColor {
+    float red;
+    float green;
+    float blue;
 
-struct ModifierFilterKey {
-    qint64 pixmapCacheKey{};
-    uint32_t flags{};
-    int phase{};
-
-    bool operator==(const ModifierFilterKey &) const = default;
-};
-
-size_t qHash(ModifierFilterKey key, size_t seed = 0) noexcept
-{
-    return qHashMulti(seed, key.pixmapCacheKey, key.flags, key.phase);
-}
-
-struct ModifierFilterFrame {
-    QPixmap pixmap;
-    std::weak_ptr<chatterino::Image> source;
-};
-
-/// What's needed to change the colors of emotes off the GUI thread. It's
-/// created when the first such emote is drawn, and removed before the
-/// application is.
-struct ModifierFilters {
-    QCache<ModifierFilterKey, ModifierFilterFrame> cache{
-        MODIFIER_FILTER_CACHE_KIB};
-    QSet<ModifierFilterKey> pending;
-    QThreadPool pool;
-};
-
-std::atomic_bool &modifierFiltersShuttingDown()
-{
-    static std::atomic_bool shuttingDown{false};
-    return shuttingDown;
-}
-
-std::unique_ptr<ModifierFilters> &modifierFilterStorage()
-{
-    static std::unique_ptr<ModifierFilters> storage;
-    return storage;
-}
-
-void clearModifierFilters()
-{
-    modifierFiltersShuttingDown().store(true, std::memory_order_release);
-    auto &storage = modifierFilterStorage();
-    if (storage)
+    void clamp()
     {
-        storage->pool.clear();
-        storage->pool.waitForDone();
-        storage.reset();
+        this->red = std::clamp(this->red, 0.F, 255.F);
+        this->green = std::clamp(this->green, 0.F, 255.F);
+        this->blue = std::clamp(this->blue, 0.F, 255.F);
     }
-}
 
-/// Returns nullptr if nothing was filtered yet or the application is
-/// shutting down.
-ModifierFilters *existingModifierFilters()
-{
-    return modifierFilterStorage().get();
-}
-
-ModifierFilters &getModifierFilters()
-{
-    auto &storage = modifierFilterStorage();
-    if (!storage)
+    float luminance() const
     {
-        storage = std::make_unique<ModifierFilters>();
-        storage->pool.setMaxThreadCount(1);
-        storage->pool.setExpiryTimeout(10'000);
-        modifierFiltersShuttingDown().store(false, std::memory_order_release);
-
-        qAddPostRoutine(clearModifierFilters);
+        return (0.2126F * this->red) + (0.7152F * this->green) +
+               (0.0722F * this->blue);
     }
-    return *storage;
-}
 
-int clampColor(qreal value)
-{
-    return std::clamp(static_cast<int>(std::lround(value)), 0, 255);
-}
+    void sepia(float amount)
+    {
+        const auto [r, g, b] = *this;
+        this->red += ((0.393F * r) + (0.769F * g) + (0.189F * b) - r) * amount;
+        this->green +=
+            ((0.349F * r) + (0.686F * g) + (0.168F * b) - g) * amount;
+        this->blue += ((0.272F * r) + (0.534F * g) + (0.131F * b) - b) * amount;
+        this->clamp();
+    }
 
-void applySepia(qreal amount, int &red, int &green, int &blue)
-{
-    const auto sepiaRed = (0.393 * red) + (0.769 * green) + (0.189 * blue);
-    const auto sepiaGreen = (0.349 * red) + (0.686 * green) + (0.168 * blue);
-    const auto sepiaBlue = (0.272 * red) + (0.534 * green) + (0.131 * blue);
-    red = clampColor(red + ((sepiaRed - red) * amount));
-    green = clampColor(green + ((sepiaGreen - green) * amount));
-    blue = clampColor(blue + ((sepiaBlue - blue) * amount));
-}
+    void saturate(float amount)
+    {
+        const auto gray = this->luminance();
+        this->red = gray + ((this->red - gray) * amount);
+        this->green = gray + ((this->green - gray) * amount);
+        this->blue = gray + ((this->blue - gray) * amount);
+        this->clamp();
+    }
 
-void applySaturation(qreal amount, int &red, int &green, int &blue)
-{
-    const auto luminance = (0.2126 * red) + (0.7152 * green) + (0.0722 * blue);
-    red = clampColor(luminance + ((red - luminance) * amount));
-    green = clampColor(luminance + ((green - luminance) * amount));
-    blue = clampColor(luminance + ((blue - luminance) * amount));
-}
+    void scale(float amount)
+    {
+        this->red *= amount;
+        this->green *= amount;
+        this->blue *= amount;
+        this->clamp();
+    }
 
-void applyContrast(qreal amount, int &red, int &green, int &blue)
-{
-    const auto adjust = [amount](int channel) {
-        return clampColor(((channel - 127.5) * amount) + 127.5);
-    };
-    red = adjust(red);
-    green = adjust(green);
-    blue = adjust(blue);
-}
+    void contrast(float amount)
+    {
+        this->red = ((this->red - 127.5F) * amount) + 127.5F;
+        this->green = ((this->green - 127.5F) * amount) + 127.5F;
+        this->blue = ((this->blue - 127.5F) * amount) + 127.5F;
+        this->clamp();
+    }
+};
 
-QImage filterModifierImage(QImage image, uint32_t filterFlags, int phase)
+/// Applies the parts of the color effects that don't change over time.
+QImage applyColorEffects(QImage image, uint32_t flags)
 {
     using namespace chatterino::emote_modifiers;
-    image = image.convertToFormat(QImage::Format_ARGB32);
+
+    image = std::move(image).convertToFormat(QImage::Format_ARGB32);
     for (int y = 0; y < image.height(); ++y)
     {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
@@ -412,361 +352,204 @@ QImage filterModifierImage(QImage image, uint32_t filterFlags, int phase)
                 continue;
             }
 
-            int red = qRed(pixel);
-            int green = qGreen(pixel);
-            int blue = qBlue(pixel);
-            if ((filterFlags & CURSED) != 0)
+            FilterColor color{
+                .red = static_cast<float>(qRed(pixel)),
+                .green = static_cast<float>(qGreen(pixel)),
+                .blue = static_cast<float>(qBlue(pixel)),
+            };
+            if ((flags & CURSED) != 0)
             {
-                const auto gray = clampColor((0.2126 * red) + (0.7152 * green) +
-                                             (0.0722 * blue));
-                red = green = blue = clampColor(gray * 0.7);
-                applyContrast(2.5, red, green, blue);
+                const auto gray = color.luminance();
+                color = {.red = gray, .green = gray, .blue = gray};
+                color.scale(0.7F);
+                color.contrast(2.5F);
             }
-            if ((filterFlags & HYPER_RED) != 0)
+            if ((flags & HYPER_RED) != 0)
             {
-                red = clampColor(red * 0.2);
-                green = clampColor(green * 0.2);
-                blue = clampColor(blue * 0.2);
-                applySepia(1.0, red, green, blue);
-                red = clampColor(red * 2.2);
-                green = clampColor(green * 2.2);
-                blue = clampColor(blue * 2.2);
-                applyContrast(3.0, red, green, blue);
-                applySaturation(8.0, red, green, blue);
+                color.scale(0.2F);
+                color.sepia(1.0F);
+                color.scale(2.2F);
+                color.contrast(3.0F);
+                color.saturate(8.0F);
             }
-            if ((filterFlags & (RAINBOW | PARTY)) != 0)
+            if ((flags & PARTY) != 0)
             {
-                if ((filterFlags & PARTY) != 0)
-                {
-                    applySepia(0.5, red, green, blue);
-                    applySaturation(2.5, red, green, blue);
-                }
-                QColor color(red, green, blue);
-                int hue = 0;
-                int saturation = 0;
-                int value = 0;
-                color.getHsv(&hue, &saturation, &value);
-                hue = (std::max(0, hue) + (phase * 30)) % 360;
-                color.setHsv(hue, saturation, value);
-                red = color.red();
-                green = color.green();
-                blue = color.blue();
+                color.sepia(0.5F);
+                color.saturate(2.5F);
             }
-            line[x] = qRgba(red, green, blue, alpha);
+            line[x] = qRgba(static_cast<int>(color.red + 0.5F),
+                            static_cast<int>(color.green + 0.5F),
+                            static_cast<int>(color.blue + 0.5F), alpha);
+        }
+    }
+    return std::move(image).convertToFormat(
+        QImage::Format_ARGB32_Premultiplied);
+}
+
+/// Turns the colors like hue-rotate() in CSS, which the effects use in the
+/// browser. It's done for every frame, so it has to be quick.
+QImage rotateHue(QImage image, qreal degrees)
+{
+    image =
+        std::move(image).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+
+    const auto radians = degrees * std::numbers::pi / 180.0;
+    const auto cos = std::cos(radians);
+    const auto sin = std::sin(radians);
+    constexpr int one = 1 << 12;
+    const auto fixed = [](qreal value) {
+        return static_cast<int>(std::lround(value * one));
+    };
+    const std::array<int, 9> matrix{
+        fixed(0.213 + (cos * 0.787) - (sin * 0.213)),
+        fixed(0.715 - (cos * 0.715) - (sin * 0.715)),
+        fixed(0.072 - (cos * 0.072) + (sin * 0.928)),
+        fixed(0.213 - (cos * 0.213) + (sin * 0.143)),
+        fixed(0.715 + (cos * 0.285) + (sin * 0.140)),
+        fixed(0.072 - (cos * 0.072) - (sin * 0.283)),
+        fixed(0.213 - (cos * 0.213) - (sin * 0.787)),
+        fixed(0.715 - (cos * 0.715) + (sin * 0.715)),
+        fixed(0.072 + (cos * 0.928) + (sin * 0.072)),
+    };
+
+    for (int y = 0; y < image.height(); ++y)
+    {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        auto *line = reinterpret_cast<QRgb *>(image.scanLine(y));
+        for (int x = 0; x < image.width(); ++x)
+        {
+            const auto pixel = line[x];
+            const int alpha = qAlpha(pixel);
+            const int red = qRed(pixel);
+            const int green = qGreen(pixel);
+            const int blue = qBlue(pixel);
+            const auto channel = [&](size_t row) {
+                const auto value = (matrix[row] * red) +
+                                   (matrix[row + 1] * green) +
+                                   (matrix[row + 2] * blue) + (one / 2);
+                // The colors are premultiplied, so alpha is the highest value.
+                return std::clamp(value / one, 0, alpha);
+            };
+            line[x] = qRgba(channel(0), channel(3), channel(6), alpha);
         }
     }
     return image;
 }
 
-void insertModifierFilterResult(ModifierFilterKey key, QImage image,
-                                qreal devicePixelRatio,
-                                ModifierFilterKey fallbackKey,
-                                const std::weak_ptr<chatterino::Image> &source)
-{
-    auto *filters = existingModifierFilters();
-    if (modifierFiltersShuttingDown().load(std::memory_order_acquire) ||
-        filters == nullptr)
-    {
-        return;
-    }
+struct ColorEffectKey {
+    qint64 pixmapCacheKey{};
+    uint32_t flags{};
 
-    filters->pending.remove(key);
-    auto result = QPixmap::fromImage(std::move(image));
-    result.setDevicePixelRatio(devicePixelRatio);
-    const auto costKiB = std::max<qsizetype>(
-        1, ((static_cast<qsizetype>(result.width()) * result.height() * 4) +
-            1023) /
-               1024);
-    if (costKiB <= MODIFIER_FILTER_CACHE_KIB)
-    {
-        filters->cache.insert(
-            key, new ModifierFilterFrame{.pixmap = result, .source = source},
-            static_cast<int>(costKiB));
-        if (!source.expired())
-        {
-            filters->cache.insert(
-                fallbackKey,
-                new ModifierFilterFrame{.pixmap = std::move(result),
-                                        .source = source},
-                static_cast<int>(costKiB));
-        }
-    }
+    bool operator==(const ColorEffectKey &) const = default;
+};
+
+size_t qHash(ColorEffectKey key, size_t seed = 0) noexcept
+{
+    return qHashMulti(seed, key.pixmapCacheKey, key.flags);
 }
 
-QPixmap filteredModifierPixmap(const QPixmap &source, uint32_t flags, int phase,
-                               const chatterino::ImagePtr &sourceImage)
+/// The results of applyColorEffects, by the frame they were made from.
+QCache<ColorEffectKey, QPixmap> &colorEffectCache()
+{
+    constexpr int maxKiB = 16 * 1024;
+    static QCache<ColorEffectKey, QPixmap> cache{maxKiB};
+    static const bool registered = [] {
+        // Pixmaps can't outlive the application.
+        qAddPostRoutine([] {
+            cache.clear();
+        });
+        return true;
+    }();
+    (void)registered;
+    return cache;
+}
+
+/// `source` with the color effects in `flags`. `hue` is from hueRotation().
+QPixmap applyColorModifiers(const QPixmap &source, uint32_t flags, qreal hue)
 {
     using namespace chatterino::emote_modifiers;
-    const auto filterFlags = flags & (RAINBOW | PARTY | HYPER_RED | CURSED);
-    if (filterFlags == 0 || source.isNull())
+
+    if (source.isNull() || (flags & COLORS) == 0)
     {
         return source;
     }
 
-    const ModifierFilterKey key{
-        .pixmapCacheKey = source.cacheKey(),
-        .flags = filterFlags,
-        .phase = phase,
-    };
-    auto &filters = getModifierFilters();
-    auto &cache = filters.cache;
-    if (const auto *cached = cache.object(key))
+    auto result = source;
+    if (const auto fixedFlags = flags & (PARTY | HYPER_RED | CURSED);
+        fixedFlags != 0)
     {
-        return cached->pixmap;
+        const ColorEffectKey key{
+            .pixmapCacheKey = source.cacheKey(),
+            .flags = fixedFlags,
+        };
+        auto &cache = colorEffectCache();
+        if (const auto *cached = cache.object(key))
+        {
+            result = *cached;
+        }
+        else
+        {
+            result = QPixmap::fromImage(
+                applyColorEffects(source.toImage(), fixedFlags));
+            result.setDevicePixelRatio(source.devicePixelRatio());
+            const auto bytes =
+                static_cast<qsizetype>(result.width()) * result.height() * 4;
+            cache.insert(key, new QPixmap(result), (bytes / 1024) + 1);
+        }
     }
-
-    const bool deferFiltering =
-        sourceImage->animated() || (filterFlags & (RAINBOW | PARTY)) != 0;
-    const ModifierFilterKey fallbackKey{
-        // The image itself stands for "whichever of its frames".
-        .pixmapCacheKey =
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-        static_cast<qint64>(reinterpret_cast<quintptr>(sourceImage.get())),
-        .flags = filterFlags,
-        .phase = -1,
-    };
-    if (deferFiltering)
+    if (hue != 0.0)
     {
-        QPixmap fallback;
-        if (const auto *last = cache.object(fallbackKey);
-            last != nullptr && last->source.lock() == sourceImage)
-        {
-            fallback = last->pixmap;
-        }
-        if (fallback.isNull())
-        {
-            constexpr int previewDimension = 128;
-            auto preview = source;
-            if (std::max(source.width(), source.height()) > previewDimension)
-            {
-                preview = source.scaled(previewDimension, previewDimension,
-                                        Qt::KeepAspectRatio);
-            }
-            fallback = QPixmap::fromImage(
-                filterModifierImage(preview.toImage(), filterFlags, phase));
-            fallback.setDevicePixelRatio(source.devicePixelRatio());
-            const auto costKiB = std::max(
-                1, ((fallback.width() * fallback.height() * 4) + 1023) / 1024);
-            cache.insert(fallbackKey,
-                         new ModifierFilterFrame{.pixmap = fallback,
-                                                 .source = sourceImage},
-                         costKiB);
-            if (preview.size() == source.size())
-            {
-                cache.insert(key,
-                             new ModifierFilterFrame{.pixmap = fallback,
-                                                     .source = sourceImage},
-                             costKiB);
-                return fallback;
-            }
-        }
-        if (filters.pending.contains(key) || filters.pending.size() >= 16 ||
-            filters.pool.activeThreadCount() >= filters.pool.maxThreadCount())
-        {
-            return fallback;
-        }
-
-        filters.pending.insert(key);
-        const auto dpr = source.devicePixelRatio();
-        auto image = source.toImage();
-        std::weak_ptr<chatterino::Image> weakSource = sourceImage;
-        auto *context = QCoreApplication::instance();
-        const bool started =
-            context != nullptr &&
-            filters.pool.tryStart([key, image = std::move(image), filterFlags,
-                                   phase, dpr, fallbackKey, weakSource,
-                                   context]() mutable {
-                auto filtered =
-                    filterModifierImage(std::move(image), filterFlags, phase);
-                if (modifierFiltersShuttingDown().load(
-                        std::memory_order_acquire))
-                {
-                    return;
-                }
-                QMetaObject::invokeMethod(
-                    context,
-                    [key, filtered = std::move(filtered), dpr, fallbackKey,
-                     weakSource]() mutable {
-                        insertModifierFilterResult(key, std::move(filtered),
-                                                   dpr, fallbackKey,
-                                                   weakSource);
-                    },
-                    Qt::QueuedConnection);
-            });
-        if (!started)
-        {
-            filters.pending.remove(key);
-        }
-        return fallback;
-    }
-
-    auto result = QPixmap::fromImage(
-        filterModifierImage(source.toImage(), filterFlags, phase));
-    result.setDevicePixelRatio(source.devicePixelRatio());
-    const auto costKiB = std::max<qsizetype>(
-        1, ((static_cast<qsizetype>(result.width()) * result.height() * 4) +
-            1023) /
-               1024);
-    if (costKiB <= MODIFIER_FILTER_CACHE_KIB)
-    {
-        cache.insert(key,
-                     new ModifierFilterFrame{.pixmap = result, .source = {}},
-                     static_cast<int>(costKiB));
+        result = QPixmap::fromImage(rotateHue(result.toImage(), hue));
+        result.setDevicePixelRatio(source.devicePixelRatio());
     }
     return result;
 }
 
-}  // namespace
+/// How an emote is moved and faded by its effects.
+struct ModifierPose {
+    QTransform transform;
+    qreal opacity = 1.0;
+};
 
-LayeredImageLayoutElement::LayeredImageLayoutElement(
-    MessageElement &creator, std::vector<ImagePtr> images,
-    std::vector<QSizeF> sizes, QSizeF largestSize, uint32_t modifierFlags)
-    : MessageLayoutElement(creator,
-                           modifierLayoutSize(largestSize, modifierFlags))
-    , images_(std::move(images))
-    , sizes_(std::move(sizes))
-    , contentSize_(largestSize)
-    , modifierFlags_(modifierFlags)
+/// The pose of an emote at `rect` with the emote effects `flags`. If it isn't
+/// animated, the effects that move are left out.
+ModifierPose modifierPose(uint32_t flags, const QRectF &contentRect,
+                          bool animate, unsigned long time)
 {
-    assert(this->images_.size() == this->sizes_.size());
-    this->trailingSpace = creator.hasTrailingSpace();
-}
+    using namespace chatterino::emote_modifiers;
 
-bool LayeredImageLayoutElement::removesPreviousSpace() const
-{
-    return (this->modifierFlags_ & emote_modifiers::ZERO_SPACE) != 0;
-}
-
-void LayeredImageLayoutElement::addCopyTextToString(QString &str, uint32_t from,
-                                                    uint32_t to) const
-{
-    const auto *layeredEmoteElement =
-        dynamic_cast<LayeredEmoteElement *>(&this->getCreator());
-    if (layeredEmoteElement)
-    {
-        // cleaning is taken care in call
-        str += layeredEmoteElement->getCleanCopyString();
-        if (this->hasTrailingSpace() && to >= 2)
-        {
-            str += ' ';
-        }
-    }
-}
-
-size_t LayeredImageLayoutElement::getSelectionIndexCount() const
-{
-    return this->trailingSpace ? 2 : 1;
-}
-
-void LayeredImageLayoutElement::paint(QPainter &painter,
-                                      const MessageColors & /*messageColors*/)
-{
-    if ((this->modifierFlags_ & ~emote_modifiers::ZERO_SPACE) != 0)
-    {
-        // Something that moves is drawn in paintAnimated, in every frame.
-        if (!this->needsAnimatedPaint())
-        {
-            this->paintModified(painter, 0);
-        }
-        return;
-    }
-
-    auto fullRect = QRectF(this->getRect());
-
-    for (size_t i = 0; i < this->images_.size(); ++i)
-    {
-        auto &img = this->images_[i];
-        if (img == nullptr)
-        {
-            continue;
-        }
-
-        auto pixmap = img->pixmapOrLoad();
-        if (img->animated())
-        {
-            // As soon as we see an animated emote layer, we can stop rendering
-            // the static emotes. The paintAnimated function will render any
-            // static emotes layered on top of the first seen animated emote.
-            return;
-        }
-
-        if (pixmap)
-        {
-            // Matching the web chat behavior, we center the emote within the overall
-            // binding box. E.g. small overlay emotes like cvMask will sit in the direct
-            // center of even wide emotes.
-            auto &size = this->sizes_[i];
-            QRectF destRect(0, 0, size.width(), size.height());
-            alignRectBottomCenter(destRect, fullRect);
-
-            painter.drawPixmap(destRect, *pixmap, QRectF());
-        }
-    }
-}
-
-bool LayeredImageLayoutElement::needsAnimatedPaint() const
-{
-    if (getSettings()->animateEmotes &&
-        (this->modifierFlags_ & emote_modifiers::ANIMATED) != 0)
-    {
-        return true;
-    }
-    return std::ranges::any_of(this->images_, [](const auto &image) {
-        return image != nullptr && image->animated();
-    });
-}
-
-void LayeredImageLayoutElement::paintModified(QPainter &painter, qreal yOffset)
-{
-    using namespace emote_modifiers;
-
-    auto fullRect = QRectF(this->getRect());
-    fullRect.translate(0, yOffset);
-    QRectF contentRect(QPointF{}, this->contentSize_);
-    contentRect.moveCenter(fullRect.center());
-
-    const bool animate = getSettings()->animateEmotes;
-    const auto animatedFlags = animate ? this->modifierFlags_ : 0;
-    const auto time =
-        animate ? getApp()->getEmotes()->getGIFTimer()->position() : 0UL;
+    const auto animatedFlags = animate ? flags : 0;
     const auto cycle = [](unsigned long position, unsigned long duration) {
         return static_cast<qreal>(position % duration) /
                static_cast<qreal>(duration);
     };
     constexpr qreal pi = std::numbers::pi;
-    const auto colorFlags = this->modifierFlags_ & COLORS;
-    const auto phase = colorPhase(animatedFlags, time);
 
     qreal scaleX = 1.0;
-    if ((this->modifierFlags_ & BTTV_WIDE) != 0 &&
-        this->contentSize_.width() > 0)
-    {
-        scaleX = this->contentSize_.height() * 2.0 / this->contentSize_.width();
-    }
-    else if ((this->modifierFlags_ & WIDE) != 0)
+    if ((flags & (WIDE | BTTV_WIDE)) != 0)
     {
         scaleX = 2.0;
     }
     qreal scaleY = 1.0;
-    if ((this->modifierFlags_ & FLIP_X) != 0)
+    if ((flags & FLIP_X) != 0)
     {
         scaleX = -scaleX;
     }
-    if ((this->modifierFlags_ & FLIP_Y) != 0)
+    if ((flags & FLIP_Y) != 0)
     {
         scaleY = -scaleY;
     }
 
     qreal rotation = 0.0;
-    if ((this->modifierFlags_ & ROTATE_90) != 0)
+    if ((flags & ROTATE_90) != 0)
     {
         rotation += 90.0;
     }
-    if ((this->modifierFlags_ & ROTATE_LEFT) != 0)
+    if ((flags & ROTATE_LEFT) != 0)
     {
         rotation -= 90.0;
     }
-    if ((this->modifierFlags_ & ROTATE_RIGHT) != 0)
+    if ((flags & ROTATE_RIGHT) != 0)
     {
         rotation += 90.0;
     }
@@ -901,9 +684,173 @@ void LayeredImageLayoutElement::paintModified(QPainter &painter, qreal yOffset)
     transform.scale(scaleX, scaleY);
     transform.translate(-origin.x(), -origin.y());
 
+    return {
+        .transform = transform,
+        .opacity = std::clamp(opacity, 0.0, 1.0),
+    };
+}
+
+/// The size of the box around all layers, with the effects of each layer.
+QSizeF layersSize(const std::vector<QSizeF> &sizes, QSizeF largestSize,
+                  const std::vector<uint32_t> &layerFlags)
+{
+    for (size_t i = 0; i < std::min(sizes.size(), layerFlags.size()); i++)
+    {
+        largestSize =
+            largestSize.expandedTo(modifierLayoutSize(sizes[i], layerFlags[i]));
+    }
+    return largestSize;
+}
+
+}  // namespace
+
+LayeredImageLayoutElement::LayeredImageLayoutElement(
+    MessageElement &creator, std::vector<ImagePtr> images,
+    std::vector<QSizeF> sizes, QSizeF largestSize, uint32_t modifierFlags,
+    std::vector<uint32_t> layerFlags)
+    : MessageLayoutElement(
+          creator,
+          modifierLayoutSize(layersSize(sizes, largestSize, layerFlags),
+                             modifierFlags))
+    , images_(std::move(images))
+    , sizes_(std::move(sizes))
+    , contentSize_(layersSize(this->sizes_, largestSize, layerFlags))
+    , modifierFlags_(modifierFlags)
+    , layerFlags_(std::move(layerFlags))
+{
+    this->layerFlags_.resize(this->images_.size());
+    assert(this->images_.size() == this->sizes_.size());
+    this->trailingSpace = creator.hasTrailingSpace();
+}
+
+bool LayeredImageLayoutElement::removesPreviousSpace() const
+{
+    return (this->modifierFlags_ & emote_modifiers::ZERO_SPACE) != 0;
+}
+
+void LayeredImageLayoutElement::addCopyTextToString(QString &str, uint32_t from,
+                                                    uint32_t to) const
+{
+    const auto *layeredEmoteElement =
+        dynamic_cast<LayeredEmoteElement *>(&this->getCreator());
+    if (layeredEmoteElement)
+    {
+        // cleaning is taken care in call
+        str += layeredEmoteElement->getCleanCopyString();
+        if (this->hasTrailingSpace() && to >= 2)
+        {
+            str += ' ';
+        }
+    }
+}
+
+size_t LayeredImageLayoutElement::getSelectionIndexCount() const
+{
+    return this->trailingSpace ? 2 : 1;
+}
+
+void LayeredImageLayoutElement::paint(QPainter &painter,
+                                      const MessageColors & /*messageColors*/)
+{
+    if (this->isModified())
+    {
+        // Something that moves is drawn in paintAnimated, in every frame.
+        if (!this->needsAnimatedPaint())
+        {
+            this->paintModified(painter, 0);
+        }
+        return;
+    }
+
+    auto fullRect = QRectF(this->getRect());
+
+    for (size_t i = 0; i < this->images_.size(); ++i)
+    {
+        auto &img = this->images_[i];
+        if (img == nullptr)
+        {
+            continue;
+        }
+
+        auto pixmap = img->pixmapOrLoad();
+        if (img->animated())
+        {
+            // As soon as we see an animated emote layer, we can stop rendering
+            // the static emotes. The paintAnimated function will render any
+            // static emotes layered on top of the first seen animated emote.
+            return;
+        }
+
+        if (pixmap)
+        {
+            // Matching the web chat behavior, we center the emote within the overall
+            // binding box. E.g. small overlay emotes like cvMask will sit in the direct
+            // center of even wide emotes.
+            auto &size = this->sizes_[i];
+            QRectF destRect(0, 0, size.width(), size.height());
+            alignRectBottomCenter(destRect, fullRect);
+
+            painter.drawPixmap(destRect, *pixmap, QRectF());
+        }
+    }
+}
+
+bool LayeredImageLayoutElement::isModified() const
+{
+    const auto changesDrawing = [](uint32_t flags) {
+        return (flags & ~emote_modifiers::ZERO_SPACE) != 0;
+    };
+    return changesDrawing(this->modifierFlags_) ||
+           std::ranges::any_of(this->layerFlags_, changesDrawing);
+}
+
+bool LayeredImageLayoutElement::hasMovingEffect() const
+{
+    const auto moves = [](uint32_t flags) {
+        return (flags & emote_modifiers::ANIMATED) != 0;
+    };
+    return moves(this->modifierFlags_) ||
+           std::ranges::any_of(this->layerFlags_, moves);
+}
+
+bool LayeredImageLayoutElement::needsAnimatedPaint() const
+{
+    if (getSettings()->animateEmotes && this->hasMovingEffect())
+    {
+        return true;
+    }
+    return std::ranges::any_of(this->images_, [](const auto &image) {
+        return image != nullptr && image->animated();
+    });
+}
+
+void LayeredImageLayoutElement::paintModified(QPainter &painter, qreal yOffset)
+{
+    using namespace emote_modifiers;
+
+    auto fullRect = QRectF(this->getRect());
+    fullRect.translate(0, yOffset);
+    QRectF contentRect(QPointF{}, this->contentSize_);
+    contentRect.moveCenter(fullRect.center());
+
+    const bool animate = getSettings()->animateEmotes;
+    unsigned long time = 0;
+    if (animate)
+    {
+        auto *timer = getApp()->getEmotes()->getGIFTimer();
+        if (this->hasMovingEffect())
+        {
+            timer->requestSmoothFrames();
+        }
+        time = timer->smoothPosition();
+    }
+    const auto pose =
+        modifierPose(this->modifierFlags_, contentRect, animate, time);
+
     painter.save();
-    painter.setOpacity(std::clamp(opacity, 0.0, 1.0));
-    painter.setWorldTransform(transform, true);
+    const auto baseOpacity = painter.opacity() * pose.opacity;
+    painter.setWorldTransform(pose.transform, true);
+    const auto baseTransform = painter.worldTransform();
     painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
     for (size_t i = 0; i < this->images_.size(); ++i)
     {
@@ -919,17 +866,18 @@ void LayeredImageLayoutElement::paintModified(QPainter &painter, qreal yOffset)
             const auto &size = this->sizes_[i];
             QRectF destRect(0, 0, size.width(), size.height());
             alignRectBottomCenter(destRect, contentRect);
-            if (colorFlags != 0)
-            {
-                painter.drawPixmap(
-                    destRect,
-                    filteredModifierPixmap(*pixmap, colorFlags, phase, img),
-                    QRectF());
-            }
-            else
-            {
-                painter.drawPixmap(destRect, *pixmap, QRectF());
-            }
+
+            const auto layerPose =
+                modifierPose(this->layerFlags_[i], destRect, animate, time);
+            painter.setOpacity(baseOpacity * layerPose.opacity);
+            painter.setWorldTransform(layerPose.transform * baseTransform);
+
+            const auto flags = this->modifierFlags_ | this->layerFlags_[i];
+            painter.drawPixmap(
+                destRect,
+                applyColorModifiers(*pixmap, flags,
+                                    hueRotation(animate ? flags : 0, time)),
+                QRectF());
         }
     }
     painter.restore();
@@ -937,7 +885,7 @@ void LayeredImageLayoutElement::paintModified(QPainter &painter, qreal yOffset)
 
 bool LayeredImageLayoutElement::paintAnimated(QPainter &painter, qreal yOffset)
 {
-    if ((this->modifierFlags_ & ~emote_modifiers::ZERO_SPACE) != 0)
+    if (this->isModified())
     {
         if (!this->needsAnimatedPaint())
         {

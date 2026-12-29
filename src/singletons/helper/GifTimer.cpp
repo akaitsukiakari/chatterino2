@@ -10,6 +10,8 @@
 
 #include <QApplication>
 
+#include <algorithm>
+
 namespace chatterino {
 
 void GIFTimer::initialize()
@@ -20,6 +22,7 @@ void GIFTimer::initialize()
     getSettings()->animateEmotes.connect([this](bool enabled, auto) {
         if (enabled)
         {
+            this->clock_.start();
             this->timer.start();
         }
         else
@@ -33,13 +36,35 @@ void GIFTimer::initialize()
             this->openOverlayWindows_ == 0 &&
             QApplication::activeWindow() == nullptr)
         {
+            this->clock_.start();
             return;
         }
 
-        this->position_ += GIF_FRAME_LENGTH;
-        this->signal.invoke();
+        this->advance(this->clock_.restart());
+
+        const auto interval = static_cast<int>(
+            this->smoothPosition_ < this->smoothUntil_ ? SMOOTH_FRAME_LENGTH
+                                                       : GIF_FRAME_LENGTH);
+        if (this->timer.interval() != interval)
+        {
+            this->timer.setInterval(interval);
+        }
+
         getApp()->getWindows()->repaintGifEmotes();
     });
+}
+
+void GIFTimer::advance(int64_t elapsed)
+{
+    // Don't try to catch up if the application was stuck for longer.
+    constexpr int64_t maxElapsed = 200;
+
+    this->smoothPosition_ += std::clamp<int64_t>(elapsed, 0, maxElapsed);
+    while (this->smoothPosition_ - this->position_ >= GIF_FRAME_LENGTH)
+    {
+        this->position_ += GIF_FRAME_LENGTH;
+        this->signal.invoke();
+    }
 }
 
 }  // namespace chatterino

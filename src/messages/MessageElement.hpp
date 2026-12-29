@@ -486,6 +486,8 @@ public:
     struct Emote {
         EmotePtr ptr;
         MessageElementFlags flags;
+        /// Emote effects that only change this layer
+        std::vector<EmotePtr> modifiers{};
     };
 
     LayeredEmoteElement(
@@ -494,7 +496,8 @@ public:
 
     void addEmoteLayer(const Emote &emote);
     /// Adds an emote effect, see EmoteModifierPlacement. The modifier isn't
-    /// shown itself; it changes how the layers are drawn.
+    /// shown itself; it changes how all the layers are drawn. For effects of
+    /// a single layer, see Emote::modifiers.
     void addModifier(const EmotePtr &modifier);
 
     void addToContainer(MessageLayoutContainer &container,
@@ -513,11 +516,16 @@ public:
 private:
     MessageLayoutElement *makeImageLayoutElement(
         const std::vector<ImagePtr> &image, const std::vector<QSizeF> &sizes,
-        QSizeF largestSize);
+        QSizeF largestSize, std::vector<uint32_t> layerFlags);
 
     QString getCopyString() const;
+    /// The codes of the effects and emotes, in the order they apply
+    QStringList copyCodes() const;
     void updateTooltips();
-    std::vector<ImagePtr> getLoadedImages(float scale);
+    /// Returns the images of the layers that have one. `layerFlags` is set to
+    /// the emote effects of each of them.
+    std::vector<ImagePtr> getLoadedImages(float scale,
+                                          std::vector<uint32_t> &layerFlags);
 
     std::vector<Emote> emotes_;
     std::vector<QString> emoteTooltips_;
